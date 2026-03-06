@@ -1,0 +1,743 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://schemas.example.com/pos/transaction/v3.0.0",
+  "title": "POSTransaction",
+  "description": "Schema representing a full Point-of-Sale transaction including line items, payment, discounts, tax, customer info, and terminal metadata.",
+  "type": "object",
+  "required": ["transactionId", "transactionDate", "terminal", "cashier", "lineItems", "totals", "payment"],
+  "properties": {
+
+    "transactionId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Globally unique identifier for the transaction.",
+      "examples": ["f47ac10b-58cc-4372-a567-0e02b2c3d479"]
+    },
+
+    "transactionType": {
+      "type": "string",
+      "enum": ["SALE", "REFUND", "VOID", "EXCHANGE", "PRE_AUTH", "COMPLETION"],
+      "description": "Type of POS transaction being performed."
+    },
+
+    "transactionDate": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO 8601 timestamp of when the transaction was initiated.",
+      "examples": ["2024-11-15T14:32:00Z"]
+    },
+
+    "transactionStatus": {
+      "type": "string",
+      "enum": ["PENDING", "AUTHORIZED", "COMPLETED", "FAILED", "VOIDED", "PARTIALLY_REFUNDED", "REFUNDED"],
+      "description": "Current status of the transaction."
+    },
+
+    "receiptNumber": {
+      "type": "string",
+      "description": "Human-readable receipt number printed on the customer receipt.",
+      "maxLength": 32,
+      "examples": ["RCP-20241115-00842"]
+    },
+
+    "referenceTransactionId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Reference to the original transaction ID, used for refunds, voids, or exchanges."
+    },
+
+    "channel": {
+      "type": "string",
+      "enum": ["IN_STORE", "KIOSK", "DRIVE_THROUGH", "CURBSIDE", "ONLINE_PICKUP"],
+      "description": "Sales channel through which this transaction was made."
+    },
+
+    "store": {
+      "type": "object",
+      "description": "Store / location where the transaction occurred.",
+      "required": ["storeId", "storeName"],
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "description": "Unique identifier for the store.",
+          "examples": ["STORE-0042"]
+        },
+        "storeName": {
+          "type": "string",
+          "description": "Display name of the store.",
+          "examples": ["Downtown Flagship"]
+        },
+        "storeCode": {
+          "type": "string",
+          "description": "Short alphanumeric code used in reporting.",
+          "examples": ["DT-FLG"]
+        },
+        "region": {
+          "type": "string",
+          "description": "Geographic region or district this store belongs to."
+        },
+        "address": {
+          "type": "object",
+          "properties": {
+            "line1": { "type": "string" },
+            "line2": { "type": "string" },
+            "city": { "type": "string" },
+            "state": { "type": "string" },
+            "postalCode": { "type": "string" },
+            "country": { "type": "string", "default": "US" }
+          }
+        },
+        "timezone": {
+          "type": "string",
+          "description": "IANA timezone identifier for the store.",
+          "examples": ["America/New_York"]
+        }
+      }
+    },
+
+    "terminal": {
+      "type": "object",
+      "description": "POS terminal hardware details.",
+      "required": ["terminalId"],
+      "properties": {
+        "terminalId": {
+          "type": "string",
+          "description": "Unique identifier of the POS terminal.",
+          "examples": ["TERM-007"]
+        },
+        "terminalType": {
+          "type": "string",
+          "enum": ["FIXED", "MOBILE", "KIOSK", "VIRTUAL"],
+          "description": "Type of terminal hardware."
+        },
+        "hardwareModel": {
+          "type": "string",
+          "description": "Hardware model name of the terminal.",
+          "examples": ["Verifone VX520", "PAX A920"]
+        },
+        "softwareVersion": {
+          "type": "string",
+          "description": "POS software version running on the terminal.",
+          "examples": ["4.12.3"]
+        },
+        "lane": {
+          "type": "integer",
+          "description": "Checkout lane number this terminal is assigned to.",
+          "minimum": 1
+        },
+        "register_id": {
+          "type": "string",
+          "deprecated": true,
+          "deprecationMessage": "Use `terminal.terminalId` for all terminal identification. `register_id` used an older non-unique naming convention and will be removed in v4.0.",
+          "replacedBy": ["terminal.terminalId"],
+          "description": "[DEPRECATED] Legacy register identifier. Replaced by terminal.terminalId."
+        }
+      }
+    },
+
+    "cashier": {
+      "type": "object",
+      "description": "Cashier or operator who processed the transaction.",
+      "required": ["cashierId"],
+      "properties": {
+        "cashierId": {
+          "type": "string",
+          "description": "Unique employee identifier for the cashier.",
+          "examples": ["EMP-10291"]
+        },
+        "cashierName": {
+          "type": "string",
+          "description": "Full name of the cashier.",
+          "examples": ["Jamie Reyes"]
+        },
+        "role": {
+          "type": "string",
+          "enum": ["CASHIER", "SUPERVISOR", "MANAGER", "SELF_SERVICE"],
+          "description": "Role of the operator processing the transaction."
+        },
+        "shiftId": {
+          "type": "string",
+          "description": "Identifier for the work shift during which this transaction occurred."
+        },
+        "cashier_pin": {
+          "type": "string",
+          "deprecated": true,
+          "deprecationMessage": "Storing cashier PINs in transaction records is a security violation. Cashier authentication is now handled by the Auth service token in the `sessionToken` field. This field will be removed in v4.0.",
+          "replacedBy": ["sessionToken"],
+          "description": "[DEPRECATED] Cashier PIN stored inline. Replaced by session-based authentication."
+        }
+      }
+    },
+
+    "sessionToken": {
+      "type": "string",
+      "description": "Short-lived auth token issued by the Auth service, used to verify cashier identity for this session.",
+      "examples": ["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."]
+    },
+
+    "customer": {
+      "type": "object",
+      "description": "Customer associated with this transaction (optional for anonymous sales).",
+      "properties": {
+        "customerId": {
+          "type": "string",
+          "description": "Unique identifier for the customer in the CRM system."
+        },
+        "firstName": {
+          "type": "string",
+          "description": "Customer's first name."
+        },
+        "lastName": {
+          "type": "string",
+          "description": "Customer's last name."
+        },
+        "customer_full_name": {
+          "type": "string",
+          "deprecated": true,
+          "deprecationMessage": "Use `customer.firstName` and `customer.lastName` separately for better internationalization and data consistency. `customer_full_name` will be removed in v4.0.",
+          "replacedBy": ["customer.firstName", "customer.lastName"],
+          "description": "[DEPRECATED] Combined full name field. Use firstName + lastName instead."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Customer's email address for digital receipts."
+        },
+        "phone": {
+          "type": "string",
+          "description": "Customer's phone number in E.164 format.",
+          "pattern": "^\\+?[1-9]\\d{1,14}$"
+        },
+        "loyaltyId": {
+          "type": "string",
+          "description": "Loyalty program membership identifier."
+        },
+        "loyaltyPointsEarned": {
+          "type": "integer",
+          "description": "Loyalty points earned on this transaction.",
+          "minimum": 0
+        },
+        "loyaltyPointsRedeemed": {
+          "type": "integer",
+          "description": "Loyalty points redeemed on this transaction.",
+          "minimum": 0
+        },
+        "isGuest": {
+          "type": "boolean",
+          "description": "True if the customer checked out as a guest without a loyalty account.",
+          "default": true
+        }
+      }
+    },
+
+    "lineItems": {
+      "type": "array",
+      "description": "List of products or services purchased in this transaction.",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["lineItemId", "sku", "productName", "quantity", "unitPrice"],
+        "properties": {
+          "lineItemId": {
+            "type": "string",
+            "description": "Unique identifier for this line item within the transaction."
+          },
+          "sku": {
+            "type": "string",
+            "description": "Stock Keeping Unit code for the product.",
+            "examples": ["SKU-928374"]
+          },
+          "barcode": {
+            "type": "string",
+            "description": "Scanned barcode value (UPC, EAN, QR, etc.)."
+          },
+          "productName": {
+            "type": "string",
+            "description": "Display name of the product."
+          },
+          "productCategory": {
+            "type": "string",
+            "description": "Category path for the product.",
+            "examples": ["Grocery > Dairy > Cheese"]
+          },
+          "quantity": {
+            "type": "number",
+            "description": "Quantity of the item purchased. Can be fractional for weight-based items.",
+            "minimum": 0.001
+          },
+          "unitOfMeasure": {
+            "type": "string",
+            "enum": ["EACH", "KG", "LB", "OZ", "L", "ML"],
+            "description": "Unit of measure for quantity.",
+            "default": "EACH"
+          },
+          "unitPrice": {
+            "type": "number",
+            "description": "Price per unit before any discounts, in the transaction currency.",
+            "minimum": 0
+          },
+          "originalPrice": {
+            "type": "number",
+            "description": "Original shelf price before promotions.",
+            "minimum": 0
+          },
+          "discountAmount": {
+            "type": "number",
+            "description": "Total discount applied to this line item.",
+            "minimum": 0,
+            "default": 0
+          },
+          "lineTotal": {
+            "type": "number",
+            "description": "Final total for this line item after discounts (quantity × unitPrice − discountAmount).",
+            "minimum": 0
+          },
+          "taxCode": {
+            "type": "string",
+            "description": "Tax classification code used for this line item.",
+            "examples": ["TAX_STANDARD", "TAX_REDUCED", "TAX_EXEMPT"]
+          },
+          "taxAmount": {
+            "type": "number",
+            "description": "Tax amount applied to this line item.",
+            "minimum": 0
+          },
+          "isWeightBased": {
+            "type": "boolean",
+            "description": "True if this item is sold by weight.",
+            "default": false
+          },
+          "isTaxExempt": {
+            "type": "boolean",
+            "description": "True if this line item is exempt from tax.",
+            "default": false
+          },
+          "isVoid": {
+            "type": "boolean",
+            "description": "True if this line item was voided during the transaction.",
+            "default": false
+          },
+          "serialNumber": {
+            "type": "string",
+            "description": "Serial number for serialized/tracked inventory items."
+          },
+          "promotions": {
+            "type": "array",
+            "description": "Promotions applied to this line item.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "promotionId": { "type": "string" },
+                "promotionName": { "type": "string" },
+                "discountType": {
+                  "type": "string",
+                  "enum": ["PERCENTAGE", "FIXED_AMOUNT", "BUY_X_GET_Y", "BUNDLE"]
+                },
+                "discountValue": { "type": "number" }
+              }
+            }
+          }
+        }
+      }
+    },
+
+    "discounts": {
+      "type": "object",
+      "description": "Transaction-level discounts applied after line item totals.",
+      "properties": {
+        "couponCode": {
+          "type": "string",
+          "description": "Coupon or promo code applied to the transaction."
+        },
+        "couponDiscount": {
+          "type": "number",
+          "description": "Discount amount from the coupon.",
+          "minimum": 0,
+          "default": 0
+        },
+        "employeeDiscount": {
+          "type": "number",
+          "description": "Employee discount amount applied.",
+          "minimum": 0,
+          "default": 0
+        },
+        "managerOverrideDiscount": {
+          "type": "number",
+          "description": "Discretionary discount applied by a manager override.",
+          "minimum": 0,
+          "default": 0
+        },
+        "managerOverrideReason": {
+          "type": "string",
+          "description": "Reason provided for the manager discount override."
+        },
+        "loyaltyDiscount": {
+          "type": "number",
+          "description": "Discount derived from loyalty points redemption.",
+          "minimum": 0,
+          "default": 0
+        },
+        "totalDiscountAmount": {
+          "type": "number",
+          "description": "Sum of all transaction-level discounts.",
+          "minimum": 0
+        },
+        "discount_code": {
+          "type": "string",
+          "deprecated": true,
+          "deprecationMessage": "Use `discounts.couponCode` for all coupon and promotional code references. `discount_code` used an inconsistent naming convention and will be removed in v4.0.",
+          "replacedBy": ["discounts.couponCode"],
+          "description": "[DEPRECATED] Legacy discount code field. Use couponCode instead."
+        }
+      }
+    },
+
+    "tax": {
+      "type": "object",
+      "description": "Tax breakdown for the transaction.",
+      "properties": {
+        "taxScheme": {
+          "type": "string",
+          "enum": ["INCLUSIVE", "EXCLUSIVE"],
+          "description": "Whether taxes are included in item prices or added on top.",
+          "default": "EXCLUSIVE"
+        },
+        "taxLines": {
+          "type": "array",
+          "description": "Individual tax components applied to the transaction.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "taxName": { "type": "string", "examples": ["State Sales Tax", "City Tax", "VAT"] },
+              "taxRate": { "type": "number", "minimum": 0, "maximum": 1 },
+              "taxableAmount": { "type": "number", "minimum": 0 },
+              "taxAmount": { "type": "number", "minimum": 0 },
+              "taxAuthority": { "type": "string" }
+            }
+          }
+        },
+        "totalTaxAmount": {
+          "type": "number",
+          "description": "Total tax charged across all tax lines.",
+          "minimum": 0
+        },
+        "taxExemptReason": {
+          "type": "string",
+          "description": "Reason for tax exemption, if the transaction is partially or fully exempt."
+        },
+        "taxExemptCertificate": {
+          "type": "string",
+          "description": "Certificate number for tax-exempt transactions."
+        }
+      }
+    },
+
+    "totals": {
+      "type": "object",
+      "description": "Financial totals for the transaction.",
+      "required": ["subtotal", "grandTotal", "currency"],
+      "properties": {
+        "subtotal": {
+          "type": "number",
+          "description": "Sum of all line item totals before tax and transaction-level discounts.",
+          "minimum": 0
+        },
+        "totalDiscounts": {
+          "type": "number",
+          "description": "Total discount amount across line items and transaction level.",
+          "minimum": 0,
+          "default": 0
+        },
+        "totalTax": {
+          "type": "number",
+          "description": "Total tax amount charged.",
+          "minimum": 0,
+          "default": 0
+        },
+        "grandTotal": {
+          "type": "number",
+          "description": "Final amount charged to the customer (subtotal − discounts + tax).",
+          "minimum": 0
+        },
+        "totalRefunded": {
+          "type": "number",
+          "description": "Total amount refunded for this transaction, if applicable.",
+          "minimum": 0,
+          "default": 0
+        },
+        "currency": {
+          "type": "string",
+          "description": "ISO 4217 currency code.",
+          "minLength": 3,
+          "maxLength": 3,
+          "examples": ["USD", "EUR", "GBP"]
+        },
+        "roundingAdjustment": {
+          "type": "number",
+          "description": "Small rounding adjustment applied for cash transactions."
+        }
+      }
+    },
+
+    "payment": {
+      "type": "object",
+      "description": "Payment details for this transaction.",
+      "required": ["tenders"],
+      "properties": {
+        "tenders": {
+          "type": "array",
+          "description": "One or more payment tenders used (split payment supported).",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["tenderId", "tenderType", "amount"],
+            "properties": {
+              "tenderId": { "type": "string" },
+              "tenderType": {
+                "type": "string",
+                "enum": ["CASH", "CREDIT_CARD", "DEBIT_CARD", "MOBILE_WALLET", "GIFT_CARD", "VOUCHER", "LOYALTY_POINTS", "STORE_CREDIT", "CRYPTO", "BUY_NOW_PAY_LATER"]
+              },
+              "amount": { "type": "number", "minimum": 0 },
+              "cardScheme": {
+                "type": "string",
+                "enum": ["VISA", "MASTERCARD", "AMEX", "DISCOVER", "JCB", "UNIONPAY"],
+                "description": "Card network, applicable for card tenders."
+              },
+              "maskedCardNumber": {
+                "type": "string",
+                "description": "Last 4 digits of card, e.g. '****1234'.",
+                "pattern": "^\\*{4}\\d{4}$"
+              },
+              "cardEntryMode": {
+                "type": "string",
+                "enum": ["CHIP", "SWIPE", "CONTACTLESS", "MANUAL", "TOKEN"],
+                "description": "How the card was presented."
+              },
+              "authorizationCode": {
+                "type": "string",
+                "description": "Authorization code returned by the payment processor."
+              },
+              "processorTransactionId": {
+                "type": "string",
+                "description": "Transaction ID from the payment processor."
+              },
+              "walletProvider": {
+                "type": "string",
+                "enum": ["APPLE_PAY", "GOOGLE_PAY", "SAMSUNG_PAY", "PAYPAL"],
+                "description": "Mobile wallet provider, if tenderType is MOBILE_WALLET."
+              },
+              "giftCardId": {
+                "type": "string",
+                "description": "Gift card identifier, if tenderType is GIFT_CARD."
+              },
+              "changeGiven": {
+                "type": "number",
+                "description": "Change returned to the customer, applicable for CASH tenders.",
+                "minimum": 0,
+                "default": 0
+              },
+              "isApproved": {
+                "type": "boolean",
+                "description": "Whether this tender was approved by the payment processor."
+              }
+            }
+          }
+        },
+        "totalAmountPaid": {
+          "type": "number",
+          "description": "Sum of all tender amounts.",
+          "minimum": 0
+        },
+        "changeAmount": {
+          "type": "number",
+          "description": "Total change returned across all cash tenders.",
+          "minimum": 0,
+          "default": 0
+        },
+        "isFullyPaid": {
+          "type": "boolean",
+          "description": "True if the grand total has been fully collected."
+        }
+      }
+    },
+
+    "receipt": {
+      "type": "object",
+      "description": "Receipt delivery preferences and metadata.",
+      "properties": {
+        "printedReceipt": {
+          "type": "boolean",
+          "description": "True if a physical receipt was printed.",
+          "default": true
+        },
+        "emailReceiptSent": {
+          "type": "boolean",
+          "description": "True if a digital receipt was emailed to the customer."
+        },
+        "smsReceiptSent": {
+          "type": "boolean",
+          "description": "True if a receipt was sent via SMS."
+        },
+        "receiptUrl": {
+          "type": "string",
+          "format": "uri",
+          "description": "URL to the hosted digital receipt."
+        },
+        "signatureCaptured": {
+          "type": "boolean",
+          "description": "True if a customer signature was captured for this transaction."
+        }
+      }
+    },
+
+    "audit": {
+      "type": "object",
+      "description": "Audit trail and traceability metadata.",
+      "properties": {
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when the transaction record was created in the system."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp of the last modification to this transaction record."
+        },
+        "syncedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when this record was last synced to the central platform."
+        },
+        "sourceSystem": {
+          "type": "string",
+          "description": "Identifier of the POS system or integration that originated this record.",
+          "examples": ["oracle-pos-v3", "square-integration"]
+        },
+        "schemaVersion": {
+          "type": "string",
+          "description": "Version of this schema that was used to generate the record.",
+          "examples": ["3.0.0"]
+        },
+        "offline": {
+          "type": "boolean",
+          "description": "True if this transaction was processed while the terminal was offline.",
+          "default": false
+        },
+        "offlineSyncedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when an offline transaction was synced after connectivity restored."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Free-text notes added by the cashier or manager.",
+          "maxLength": 500
+        }
+      }
+    }
+  },
+
+  "additionalProperties": false,
+
+  "examples": [
+    {
+      "transactionId": "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+      "transactionType": "SALE",
+      "transactionDate": "2024-11-15T14:32:00Z",
+      "transactionStatus": "COMPLETED",
+      "receiptNumber": "RCP-20241115-00842",
+      "channel": "IN_STORE",
+      "store": {
+        "storeId": "STORE-0042",
+        "storeName": "Downtown Flagship",
+        "storeCode": "DT-FLG",
+        "region": "Northeast",
+        "timezone": "America/New_York"
+      },
+      "terminal": {
+        "terminalId": "TERM-007",
+        "terminalType": "FIXED",
+        "hardwareModel": "PAX A920",
+        "softwareVersion": "4.12.3",
+        "lane": 3
+      },
+      "cashier": {
+        "cashierId": "EMP-10291",
+        "cashierName": "Jamie Reyes",
+        "role": "CASHIER",
+        "shiftId": "SHIFT-AM-001"
+      },
+      "sessionToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+      "customer": {
+        "customerId": "CUST-8821",
+        "firstName": "Alex",
+        "lastName": "Morgan",
+        "email": "alex.morgan@email.com",
+        "loyaltyId": "LYL-339201",
+        "loyaltyPointsEarned": 120,
+        "isGuest": false
+      },
+      "lineItems": [
+        {
+          "lineItemId": "LI-001",
+          "sku": "SKU-928374",
+          "productName": "Organic Whole Milk 1L",
+          "productCategory": "Grocery > Dairy",
+          "quantity": 2,
+          "unitOfMeasure": "EACH",
+          "unitPrice": 3.49,
+          "discountAmount": 0,
+          "lineTotal": 6.98,
+          "taxCode": "TAX_REDUCED",
+          "taxAmount": 0.35
+        }
+      ],
+      "discounts": {
+        "couponCode": "SAVE10",
+        "couponDiscount": 1.00,
+        "totalDiscountAmount": 1.00
+      },
+      "tax": {
+        "taxScheme": "EXCLUSIVE",
+        "totalTaxAmount": 0.35
+      },
+      "totals": {
+        "subtotal": 6.98,
+        "totalDiscounts": 1.00,
+        "totalTax": 0.35,
+        "grandTotal": 6.33,
+        "currency": "USD"
+      },
+      "payment": {
+        "tenders": [
+          {
+            "tenderId": "TND-001",
+            "tenderType": "CREDIT_CARD",
+            "amount": 6.33,
+            "cardScheme": "VISA",
+            "maskedCardNumber": "****4242",
+            "cardEntryMode": "CONTACTLESS",
+            "authorizationCode": "AUTH-7731",
+            "isApproved": true
+          }
+        ],
+        "totalAmountPaid": 6.33,
+        "changeAmount": 0,
+        "isFullyPaid": true
+      },
+      "receipt": {
+        "printedReceipt": false,
+        "emailReceiptSent": true,
+        "receiptUrl": "https://receipts.example.com/RCP-20241115-00842"
+      },
+      "audit": {
+        "createdAt": "2024-11-15T14:32:05Z",
+        "updatedAt": "2024-11-15T14:32:10Z",
+        "sourceSystem": "oracle-pos-v3",
+        "schemaVersion": "3.0.0",
+        "offline": false
+      }
+    }
+  ]
+}
